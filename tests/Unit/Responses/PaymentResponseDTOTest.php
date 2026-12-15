@@ -62,18 +62,57 @@ class PaymentResponseDTOTest extends TestCase
         $this->assertSame($expectedPaymentMethod, $dto->getPaymentMethodEnum());
     }
 
-    public function testToArrayExpectsOnlyPaymentMethodFromAdditionalInfo(): void
+    #[DataProvider('captureStatusesProvider')]
+    public function testIsCapturedExpectsCaptureStatusFromAdditionalInfo(
+        string|array|null $additionalInfo,
+        bool $expectedIsCaptured,
+    ): void {
+        $dto = PaymentResponseDTO::fromArray([
+            'order_status' => 'approved',
+            'additional_info' => $additionalInfo,
+        ]);
+
+        $this->assertSame($expectedIsCaptured, $dto->isCaptured());
+        $this->assertTrue($dto->isApproved());
+    }
+
+    public function testGetCaptureStatusExpectsTopLevelValueIsKept(): void
     {
         $dto = PaymentResponseDTO::fromArray([
-            'additional_info' => '{"card_number":"4444555566661111","ip":"127.0.0.1","payment_method":"apple"}',
+            'capture_status' => 'captured',
+            'additional_info' => '{"capture_status":null}',
+        ]);
+
+        $this->assertSame('captured', $dto->getCaptureStatus());
+    }
+
+    public function testToArrayExpectsOnlyPaymentMethodAndCaptureStatusFromAdditionalInfo(): void
+    {
+        $dto = PaymentResponseDTO::fromArray([
+            'additional_info' => '{"card_number":"4444555566661111","ip":"127.0.0.1","payment_method":"apple","capture_status":"captured"}',
         ]);
 
         $data = $dto->toArray();
 
         $this->assertSame('apple', $data['payment_method']);
+        $this->assertSame('captured', $data['capture_status']);
         $this->assertArrayNotHasKey('additional_info', $data);
         $this->assertStringNotContainsString('4444555566661111', json_encode($data));
         $this->assertSame(PaymentMethod::APPLE_PAY, PaymentResponseDTO::fromArray($data)->getPaymentMethodEnum());
+        $this->assertTrue(PaymentResponseDTO::fromArray($data)->isCaptured());
+    }
+
+    public static function captureStatusesProvider(): array
+    {
+        return [
+            'captured' => ['{"capture_status":"captured","capture_amount":1.0}', true],
+            'decoded object' => [['capture_status' => 'captured'], true],
+            'hold' => ['{"capture_status":"hold"}', false],
+            'not captured yet' => ['{"capture_status":null,"capture_amount":null}', false],
+            'no status' => ['{"bank_name":"Bank"}', false],
+            'broken json' => ['{"capture_status":', false],
+            'null' => [null, false],
+        ];
     }
 
     public static function paymentMethodsProvider(): array

@@ -47,13 +47,15 @@ class PaymentResponseDTO extends HutkoResponseDTO
     protected ?string $capture_status;
 
     /**
-     * Only the payment method is taken from `additional_info`: the rest (card number, client IP) must not get into
-     * toArray(), which consumers log and store.
+     * Only the payment method and the capture status are taken from `additional_info`: the rest (card number,
+     * client IP) must not get into toArray(), which consumers log and store.
      */
     public static function fromArray(array $data): static
     {
         if (isset($data['additional_info'])) {
-            $data['payment_method'] = self::extractPaymentMethod($data['additional_info']);
+            $additionalInfo = self::decodeAdditionalInfo($data['additional_info']);
+            $data['payment_method'] = self::extractString($additionalInfo, 'payment_method');
+            $data['capture_status'] ??= self::extractString($additionalInfo, 'capture_status');
         }
 
         return parent::fromArray($data);
@@ -62,21 +64,26 @@ class PaymentResponseDTO extends HutkoResponseDTO
     /**
      * Hutko documents `additional_info` as a JSON string; an already decoded object is accepted too.
      */
-    private static function extractPaymentMethod(mixed $additionalInfo): ?string
+    private static function decodeAdditionalInfo(mixed $additionalInfo): array
     {
         if (is_string($additionalInfo)) {
             $additionalInfo = json_decode($additionalInfo, true);
         }
         if (! is_array($additionalInfo)) {
+            return [];
+        }
+
+        return $additionalInfo;
+    }
+
+    private static function extractString(array $additionalInfo, string $key): ?string
+    {
+        $value = $additionalInfo[$key] ?? null;
+        if (! is_string($value)) {
             return null;
         }
 
-        $paymentMethod = $additionalInfo['payment_method'] ?? null;
-        if (! is_string($paymentMethod)) {
-            return null;
-        }
-
-        return $paymentMethod;
+        return $value;
     }
 
     public function getOrderId(): ?string
