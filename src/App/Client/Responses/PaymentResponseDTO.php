@@ -10,6 +10,7 @@ namespace Dots\Hutko\App\Client\Responses;
 
 use Dots\Hutko\App\Client\Resources\Consts\CaptureStatus;
 use Dots\Hutko\App\Client\Resources\Consts\OrderStatus;
+use Dots\Hutko\App\Client\Resources\Consts\PaymentMethod;
 
 class PaymentResponseDTO extends HutkoResponseDTO
 {
@@ -18,6 +19,8 @@ class PaymentResponseDTO extends HutkoResponseDTO
     protected ?string $payment_id;
 
     protected ?string $rrn;
+
+    protected ?string $approval_code;
 
     protected ?string $masked_card;
 
@@ -37,9 +40,44 @@ class PaymentResponseDTO extends HutkoResponseDTO
 
     protected ?string $card_type;
 
+    protected ?string $payment_method;
+
     protected ?string $amount;
 
     protected ?string $capture_status;
+
+    /**
+     * Only the payment method is taken from `additional_info`: the rest (card number, client IP) must not get into
+     * toArray(), which consumers log and store.
+     */
+    public static function fromArray(array $data): static
+    {
+        if (isset($data['additional_info'])) {
+            $data['payment_method'] = self::extractPaymentMethod($data['additional_info']);
+        }
+
+        return parent::fromArray($data);
+    }
+
+    /**
+     * Hutko documents `additional_info` as a JSON string; an already decoded object is accepted too.
+     */
+    private static function extractPaymentMethod(mixed $additionalInfo): ?string
+    {
+        if (is_string($additionalInfo)) {
+            $additionalInfo = json_decode($additionalInfo, true);
+        }
+        if (! is_array($additionalInfo)) {
+            return null;
+        }
+
+        $paymentMethod = $additionalInfo['payment_method'] ?? null;
+        if (! is_string($paymentMethod)) {
+            return null;
+        }
+
+        return $paymentMethod;
+    }
 
     public function getOrderId(): ?string
     {
@@ -54,6 +92,11 @@ class PaymentResponseDTO extends HutkoResponseDTO
     public function getRrn(): ?string
     {
         return $this->rrn;
+    }
+
+    public function getApprovalCode(): ?string
+    {
+        return $this->approval_code;
     }
 
     public function getMaskedCard(): ?string
@@ -114,6 +157,11 @@ class PaymentResponseDTO extends HutkoResponseDTO
     public function getCardType(): ?string
     {
         return $this->card_type;
+    }
+
+    public function getPaymentMethodEnum(): ?PaymentMethod
+    {
+        return PaymentMethod::tryFrom($this->payment_method ?? '');
     }
 
     public function getAmount(): int
