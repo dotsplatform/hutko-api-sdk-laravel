@@ -10,14 +10,19 @@ namespace Dots\Hutko\App\Client\Responses;
 
 use Dots\Hutko\App\Client\Resources\Consts\CaptureStatus;
 use Dots\Hutko\App\Client\Resources\Consts\OrderStatus;
+use Dots\Hutko\App\Client\Resources\Consts\PaymentMethod;
 
 class PaymentResponseDTO extends HutkoResponseDTO
 {
+    private const int CENTS_IN_CURRENCY_UNIT = 100;
+
     protected ?string $order_id;
 
     protected ?string $payment_id;
 
     protected ?string $rrn;
+
+    protected ?string $approval_code;
 
     protected ?string $masked_card;
 
@@ -37,9 +42,64 @@ class PaymentResponseDTO extends HutkoResponseDTO
 
     protected ?string $card_type;
 
+    protected ?string $payment_method;
+
     protected ?string $amount;
 
     protected ?string $capture_status;
+
+    protected ?float $capture_amount;
+
+    /**
+     * Only the payment method, the capture status and the capture amount are taken from `additional_info`: the rest
+     * (card number, client IP) must not get into toArray(), which consumers log and store.
+     */
+    public static function fromArray(array $data): static
+    {
+        if (isset($data['additional_info'])) {
+            $additionalInfo = self::decodeAdditionalInfo($data['additional_info']);
+            $data['payment_method'] = self::extractString($additionalInfo, 'payment_method');
+            $data['capture_status'] ??= self::extractString($additionalInfo, 'capture_status');
+            $data['capture_amount'] ??= self::extractNumber($additionalInfo, 'capture_amount');
+        }
+
+        return parent::fromArray($data);
+    }
+
+    /**
+     * Hutko documents `additional_info` as a JSON string; an already decoded object is accepted too.
+     */
+    private static function decodeAdditionalInfo(mixed $additionalInfo): array
+    {
+        if (is_string($additionalInfo)) {
+            $additionalInfo = json_decode($additionalInfo, true);
+        }
+        if (! is_array($additionalInfo)) {
+            return [];
+        }
+
+        return $additionalInfo;
+    }
+
+    private static function extractString(array $additionalInfo, string $key): ?string
+    {
+        $value = $additionalInfo[$key] ?? null;
+        if (! is_string($value)) {
+            return null;
+        }
+
+        return $value;
+    }
+
+    private static function extractNumber(array $additionalInfo, string $key): ?float
+    {
+        $value = $additionalInfo[$key] ?? null;
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        return (float) $value;
+    }
 
     public function getOrderId(): ?string
     {
@@ -54,6 +114,11 @@ class PaymentResponseDTO extends HutkoResponseDTO
     public function getRrn(): ?string
     {
         return $this->rrn;
+    }
+
+    public function getApprovalCode(): ?string
+    {
+        return $this->approval_code;
     }
 
     public function getMaskedCard(): ?string
@@ -116,6 +181,11 @@ class PaymentResponseDTO extends HutkoResponseDTO
         return $this->card_type;
     }
 
+    public function getPaymentMethodEnum(): ?PaymentMethod
+    {
+        return PaymentMethod::tryFrom($this->payment_method ?? '');
+    }
+
     public function getAmount(): int
     {
         return (int) $this->amount;
@@ -124,6 +194,19 @@ class PaymentResponseDTO extends HutkoResponseDTO
     public function getCaptureStatus(): ?string
     {
         return $this->capture_status;
+    }
+
+    /**
+     * Hutko sends `capture_amount` in currency units (400 for 400.00 UAH), unlike the other amounts, which are in cents.
+     * After a partial capture `actual_amount` still holds the held amount, so this is the only captured amount.
+     */
+    public function getCaptureAmountInCents(): ?int
+    {
+        if ($this->capture_amount === null) {
+            return null;
+        }
+
+        return (int) round($this->capture_amount * self::CENTS_IN_CURRENCY_UNIT);
     }
 
     public function getCaptureStatusEnum(): ?CaptureStatus
