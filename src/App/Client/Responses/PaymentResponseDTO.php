@@ -14,6 +14,8 @@ use Dots\Hutko\App\Client\Resources\Consts\PaymentMethod;
 
 class PaymentResponseDTO extends HutkoResponseDTO
 {
+    private const int CENTS_IN_CURRENCY_UNIT = 100;
+
     protected ?string $order_id;
 
     protected ?string $payment_id;
@@ -46,9 +48,11 @@ class PaymentResponseDTO extends HutkoResponseDTO
 
     protected ?string $capture_status;
 
+    protected ?float $capture_amount;
+
     /**
-     * Only the payment method and the capture status are taken from `additional_info`: the rest (card number,
-     * client IP) must not get into toArray(), which consumers log and store.
+     * Only the payment method, the capture status and the capture amount are taken from `additional_info`: the rest
+     * (card number, client IP) must not get into toArray(), which consumers log and store.
      */
     public static function fromArray(array $data): static
     {
@@ -56,6 +60,7 @@ class PaymentResponseDTO extends HutkoResponseDTO
             $additionalInfo = self::decodeAdditionalInfo($data['additional_info']);
             $data['payment_method'] = self::extractString($additionalInfo, 'payment_method');
             $data['capture_status'] ??= self::extractString($additionalInfo, 'capture_status');
+            $data['capture_amount'] ??= self::extractNumber($additionalInfo, 'capture_amount');
         }
 
         return parent::fromArray($data);
@@ -84,6 +89,16 @@ class PaymentResponseDTO extends HutkoResponseDTO
         }
 
         return $value;
+    }
+
+    private static function extractNumber(array $additionalInfo, string $key): ?float
+    {
+        $value = $additionalInfo[$key] ?? null;
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        return (float) $value;
     }
 
     public function getOrderId(): ?string
@@ -179,6 +194,19 @@ class PaymentResponseDTO extends HutkoResponseDTO
     public function getCaptureStatus(): ?string
     {
         return $this->capture_status;
+    }
+
+    /**
+     * Hutko sends `capture_amount` in currency units (400 for 400.00 UAH), unlike the other amounts, which are in cents.
+     * After a partial capture `actual_amount` still holds the held amount, so this is the only captured amount.
+     */
+    public function getCaptureAmountInCents(): ?int
+    {
+        if ($this->capture_amount === null) {
+            return null;
+        }
+
+        return (int) round($this->capture_amount * self::CENTS_IN_CURRENCY_UNIT);
     }
 
     public function getCaptureStatusEnum(): ?CaptureStatus

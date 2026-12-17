@@ -86,16 +86,32 @@ class PaymentResponseDTOTest extends TestCase
         $this->assertSame('captured', $dto->getCaptureStatus());
     }
 
-    public function testToArrayExpectsOnlyPaymentMethodAndCaptureStatusFromAdditionalInfo(): void
+    #[DataProvider('captureAmountsProvider')]
+    public function testGetCaptureAmountInCentsExpectsCaptureAmountFromAdditionalInfo(
+        string|array|null $additionalInfo,
+        ?int $expectedCaptureAmountInCents,
+    ): void {
+        $dto = PaymentResponseDTO::fromArray([
+            'actual_amount' => '45919',
+            'additional_info' => $additionalInfo,
+        ]);
+
+        $this->assertSame($expectedCaptureAmountInCents, $dto->getCaptureAmountInCents());
+        $this->assertSame(45919, $dto->getActualAmount());
+    }
+
+    public function testToArrayExpectsOnlyPaymentMethodAndCaptureFieldsFromAdditionalInfo(): void
     {
         $dto = PaymentResponseDTO::fromArray([
-            'additional_info' => '{"card_number":"4444555566661111","ip":"127.0.0.1","payment_method":"apple","capture_status":"captured"}',
+            'additional_info' => '{"card_number":"4444555566661111","ip":"127.0.0.1","payment_method":"apple","capture_status":"captured","capture_amount":400.5}',
         ]);
 
         $data = $dto->toArray();
 
         $this->assertSame('apple', $data['payment_method']);
         $this->assertSame('captured', $data['capture_status']);
+        $this->assertSame(400.5, $data['capture_amount']);
+        $this->assertSame(40050, PaymentResponseDTO::fromArray($data)->getCaptureAmountInCents());
         $this->assertArrayNotHasKey('additional_info', $data);
         $this->assertStringNotContainsString('4444555566661111', json_encode($data));
         $this->assertSame(PaymentMethod::APPLE_PAY, PaymentResponseDTO::fromArray($data)->getPaymentMethodEnum());
@@ -112,6 +128,22 @@ class PaymentResponseDTOTest extends TestCase
             'no status' => ['{"bank_name":"Bank"}', false],
             'broken json' => ['{"capture_status":', false],
             'null' => [null, false],
+        ];
+    }
+
+    public static function captureAmountsProvider(): array
+    {
+        return [
+            'partial capture in currency units' => ['{"capture_status":"captured","capture_amount":400}', 40000],
+            'fractional amount' => ['{"capture_status":"captured","capture_amount":400.19}', 40019],
+            'numeric string' => ['{"capture_status":"captured","capture_amount":"459.19"}', 45919],
+            'decoded object' => [['capture_status' => 'captured', 'capture_amount' => 12.5], 1250],
+            'hold' => ['{"capture_status":"hold","capture_amount":0}', 0],
+            'not captured yet' => ['{"capture_status":null,"capture_amount":null}', null],
+            'not a number' => ['{"capture_amount":"abc"}', null],
+            'no amount' => ['{"bank_name":"Bank"}', null],
+            'broken json' => ['{"capture_amount":', null],
+            'null' => [null, null],
         ];
     }
 
